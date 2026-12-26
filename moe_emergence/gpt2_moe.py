@@ -19,7 +19,12 @@ import torch
 from torch import Tensor
 import torch.nn as nn
 
-from moe_emergence.moe import Router, compute_load_balance_loss, compute_z_loss
+from moe_emergence.moe import (
+    Router,
+    TokenSplitRouter,
+    compute_load_balance_loss,
+    compute_z_loss,
+)
 
 
 class MoEWrapperOutput(NamedTuple):
@@ -56,6 +61,8 @@ class MoEWrapper(nn.Module):
         topk: Number of experts to route each token to (e.g. 2 in Mixtral 8x7B)
         noise_std: Router noise for exploration (annealed during training)
         perturbation_std: Noise added to expert weights for symmetry breaking
+        token_split: Expert index for every token ID. When given, a fixed
+            TokenSplitRouter is used instead of the learned Router
 
     Example:
         >>> from transformers import GPT2LMHeadModel
@@ -67,7 +74,7 @@ class MoEWrapper(nn.Module):
 
     n_experts: int
     topk: int
-    router: Router
+    router: Router | TokenSplitRouter
     experts: nn.ModuleList
     last_aux: Optional[MoEWrapperOutput]
 
@@ -79,18 +86,23 @@ class MoEWrapper(nn.Module):
         topk: int = 1,
         noise_std: float = 0.1,
         perturbation_std: float = 1e-3,
+        token_split: Optional[Tensor] = None,
     ) -> None:
         super().__init__()
         assert topk <= n_experts, f"topk ({topk}) cannot exceed n_experts ({n_experts})"
         object.__setattr__(self, "n_experts", n_experts)
         object.__setattr__(self, "topk", topk)
 
-        self.router = Router(
-            hidden_dim=hidden_dim,
-            n_experts=n_experts,
-            topk=topk,
-            noise_std=noise_std,
-        )
+        if token_split is not None:
+            assert topk == 1, "a token split sends each token to exactly 1 expert"
+            self.router = TokenSplitRouter(token_split, n_experts)
+        else:
+            self.router = Router(
+                hidden_dim=hidden_dim,
+                n_experts=n_experts,
+                topk=topk,
+                noise_std=noise_std,
+            )
 
         ###########################
         ####### WARM-START ########
@@ -212,6 +224,7 @@ def install_moe_layers(
     n_experts: int = 8,
     topk: int = 1,
     noise_std: float = 0.1,
+    token_splits: Optional[dict[int, Tensor]] = None,
 ) -> tuple:
     """
     Replaces specified GPT-2 MLP layers with MoE wrappers.
@@ -226,6 +239,8 @@ def install_moe_layers(
         n_experts: Number of experts per MoE layer
         topk: Number of experts to route each token to
         noise_std: Router noise for exploration
+        token_splits: Expert index for every token ID, per layer. When given,
+            each layer routes by this fixed split instead of a learned router
 
     Returns:
         model: Modified model (in-place)
@@ -255,7 +270,10 @@ def install_moe_layers(
             n_experts=n_experts,
             topk=topk,
             noise_std=noise_std,
+            token_split=token_splits[layer_idx] if token_splits else None,
         )
+        if isinstance(moe.router, TokenSplitRouter):
+            moe.router.read_token_ids_from(model.transformer.wte)
 
         # replacing the original MLP with the MoE wrapper
         block.mlp = moe
@@ -266,6 +284,7 @@ def install_moe_layers(
         print(
             f"Installed MoE at layer {layer_idx}: "
             f"{n_experts} experts, top-{topk} routing"
+            f"{' by fixed token split' if token_splits else ''}"
         )
 
     return model, moe_modules
@@ -361,6 +380,7 @@ if __name__ == "__main__":
 
     loss = output.mean()
     loss.backward()
+    assert isinstance(moe.router, Router)
     router_grad = moe.router.gate.weight.grad
     assert router_grad is not None, "Router has no gradient"
     assert router_grad.abs().sum() > 0, "Router gradient is zero"

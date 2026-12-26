@@ -85,8 +85,17 @@ def load_moe_model(
         moe_layers = config.get("moe_layers", [8, 9, 10, 11])
         n_experts = config.get("n_experts", 8)
         topk = config.get("topk", 1)
+        token_splits = None
+        if config.get("token_split"):
+            # placeholders, since the saved weights hold the real split
+            empty = torch.zeros(model.config.vocab_size, dtype=torch.long)
+            token_splits = {layer_idx: empty.clone() for layer_idx in moe_layers}
         model, moe_modules = install_moe_layers(
-            model, moe_layers=moe_layers, n_experts=n_experts, topk=topk
+            model,
+            moe_layers=moe_layers,
+            n_experts=n_experts,
+            topk=topk,
+            token_splits=token_splits,
         )
 
     state_dict = load_safetensors(str(st_path), device="cpu")
@@ -95,6 +104,116 @@ def load_moe_model(
     model.eval()
 
     return model, moe_modules, metadata
+
+
+def load_untrained_moe_model(
+    seed: int, device: str = "cpu"
+) -> tuple[GPT2LMHeadModel, dict]:
+    """
+    Loads GPT-2 with untrained MoE layers in 8 to 11, as at step 0 of training.
+
+    Args:
+        seed (int): Seed set before the model load, the same order as train.py.
+        device (str): Target device.
+
+    Returns:
+        tuple[GPT2LMHeadModel, dict]: Model in eval mode and its MoE wrappers
+            keyed by layer index.
+    """
+    torch.manual_seed(seed)
+    model = GPT2LMHeadModel.from_pretrained("gpt2", cache_dir=str(HF_CACHE))
+    model, moe_modules = install_moe_layers(model)
+    return model.to(device).eval(), moe_modules
+
+
+def routing_information(distributions: list[torch.Tensor]) -> float:
+    """
+    Computes the mutual information between a label and the chosen expert.
+
+    Each label gets the same weight, so this is the entropy of the average
+    distribution minus the average entropy of the per-label ones.
+
+    Args:
+        distributions (list[torch.Tensor]): Expert fractions for each label,
+            such as a domain or a token type, each of shape ``[n_experts]``.
+
+    Returns:
+        float: Mutual information in bits, from 0 (every label is routed the
+            same way) to log2 of the number of labels.
+    """
+    mean_entropy = sum(routing_entropy(p) for p in distributions) / len(distributions)
+    return routing_entropy(torch.stack(distributions).mean(dim=0)) - mean_entropy
+
+
+def routing_entropy(distribution: torch.Tensor) -> float:
+    """
+    Computes the entropy of an expert distribution.
+
+    Args:
+        distribution (torch.Tensor): Expert fractions of shape ``[n_experts]``.
+
+    Returns:
+        float: Entropy in bits, at most log2 of the number of experts.
+    """
+    p = distribution[distribution > 0]
+    return -(p * p.log2()).sum().item()
+
+
+def load_domain_split(
+    domain: str, size_mb: float = 10.0, seed: int = 42
+) -> tuple[list[str], list[str]]:
+    """
+    Loads one domain's train and eval texts, checking the eval texts first.
+
+    The eval texts must match the domain's manifest in .cache/eval_manifests,
+    and a differing eval set raises an error. The manifest is written only when
+    none exists, so the saved one stays the record of the split.
+
+    Args:
+        domain (str): ``"code"``, ``"math"`` or ``"prose"``.
+        size_mb (float): Size of the domain's data in MB, as in training.
+        seed (int): Data seed for the train and eval split, as in training.
+
+    Returns:
+        tuple[list[str], list[str]]: Train texts and eval texts.
+    """
+    loaders = {
+        "code": load_code_data,
+        "math": load_math_data,
+        "prose": load_prose_data,
+    }
+    texts, _ = loaders[domain](max_size_mb=size_mb)
+    train_texts, eval_texts = split_texts_for_eval(texts, seed)
+
+    concat = "".join(eval_texts)
+    sha = hashlib.sha256(concat.encode()).hexdigest()
+    manifest_dir = CACHE_DIR / "eval_manifests"
+    manifest_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = manifest_dir / f"{domain}.json"
+
+    if manifest_path.exists():
+        with open(manifest_path) as f:
+            saved = json.load(f)
+        if saved["sha256"] != sha or saved["n_texts"] != len(eval_texts):
+            raise ValueError(
+                f"{domain} eval set differs from {manifest_path}: "
+                f"saved {saved['n_texts']} texts, sha256 {saved['sha256'][:12]}, "
+                f"now {len(eval_texts)} texts, sha256 {sha[:12]}"
+            )
+    else:
+        manifest = {
+            "domain": domain,
+            "n_texts": len(eval_texts),
+            "n_chars": len(concat),
+            "sha256": sha,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "size_mb": size_mb,
+            "seed": seed,
+        }
+        with open(manifest_path, "w") as f:
+            json.dump(manifest, f, indent=2)
+
+    return train_texts, eval_texts
 
 
 def build_domain_eval_blocks(
@@ -107,47 +226,10 @@ def build_domain_eval_blocks(
     """
     Build packed eval blocks for a single domain.
 
-    Loads data, splits for eval (same seed=42 as training), packs sequences.
-    Writes a hash manifest for reproducibility verification.
+    Loads the eval texts with ``load_domain_split``, which checks them against
+    the saved manifest, and packs them into blocks.
     """
-    loaders = {
-        "code": load_code_data,
-        "math": load_math_data,
-        "prose": load_prose_data,
-    }
-    loader = loaders[domain]
-
-    texts, _ = loader(max_size_mb=size_mb)
-
-    _, eval_texts = split_texts_for_eval(texts, seed)
-
-    concat = "".join(eval_texts)
-    sha = hashlib.sha256(concat.encode()).hexdigest()
-    manifest_dir = CACHE_DIR / "eval_manifests"
-    manifest_dir.mkdir(parents=True, exist_ok=True)
-    manifest_path = manifest_dir / f"{domain}.json"
-
-    manifest = {
-        "domain": domain,
-        "n_texts": len(eval_texts),
-        "n_chars": len(concat),
-        "sha256": sha,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "size_mb": size_mb,
-        "seed": seed,
-    }
-
-    if manifest_path.exists():
-        with open(manifest_path) as f:
-            old = json.load(f)
-        if old.get("sha256") != sha:
-            print(
-                f"WARNING: {domain} eval hash changed! "
-                f"Old={old['sha256'][:12]}... New={sha[:12]}..."
-            )
-    with open(manifest_path, "w") as f:
-        json.dump(manifest, f, indent=2)
-
+    _, eval_texts = load_domain_split(domain, size_mb, seed)
     blocks, _ = pack_sequences(eval_texts, tokenizer, block_size, domain_label=domain)
     return blocks
 
@@ -392,6 +474,28 @@ def compute_token_type_routing(
             results[li][tt] = counts[li][tt] / total if total > 0 else counts[li][tt]
 
     return results
+
+
+def save_fractions(
+    path: str | Path, results: dict[str, dict[int, dict[str, torch.Tensor]]]
+) -> None:
+    """
+    Saves expert fractions as JSON, so figures can be drawn without the models.
+
+    Args:
+        path (str | Path): Output file.
+        results (dict[str, dict[int, dict[str, torch.Tensor]]]): Expert
+            fractions per run name, layer index and label.
+    """
+    data = {
+        name: {
+            str(layer): {label: f.tolist() for label, f in by_label.items()}
+            for layer, by_label in by_layer.items()
+        }
+        for name, by_layer in results.items()
+    }
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
 
 
 def load_metrics_jsonl(path: str | Path) -> pd.DataFrame:

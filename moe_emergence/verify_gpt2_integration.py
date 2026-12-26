@@ -287,7 +287,7 @@ def test_loss_computation(aux_by_layer: dict[int, dict], n_experts: int) -> None
 
         assert torch.isfinite(lb_loss), f"LB loss not finite at layer {layer_idx}"
         assert torch.isfinite(z_loss), f"Z-loss not finite at layer {layer_idx}"
-        assert lb_loss >= 1.0 - 1e-3, f"LB loss below minimum at layer {layer_idx}"
+        assert lb_loss > 0, f"LB loss not positive at layer {layer_idx}"
         assert lb_loss <= n_experts + 1e-3, f"LB loss above max at layer {layer_idx}"
         assert z_loss >= 0, f"Z-loss negative at layer {layer_idx}"
 

@@ -320,6 +320,120 @@ class Router(nn.Module):
         return weights / (total + 1e-9)  # [batch*seqlen, topk]
 
 
+class TokenSplitRouter(nn.Module):
+    r"""
+    Router that sends each token to one fixed expert chosen by its token ID.
+
+    Nothing here is learned. It is a control for :class:`Router`, with the same
+    experts and the same top-1 dispatch, but with a split that never changes.
+    No gradient passes through it.
+
+    Args:
+        assignment (Tensor): Expert index for every token ID, of shape ``[vocab_size]``.
+        n_experts (int): Number of experts.
+    """
+
+    assignment: Tensor
+    training_step: Tensor
+
+    def __init__(self, assignment: Tensor, n_experts: int) -> None:
+        super().__init__()
+        self.n_experts = n_experts
+        self.token_ids: Optional[Tensor] = None
+        self.register_buffer("assignment", assignment)
+        # train.py sets this on every router when resuming
+        self.register_buffer("training_step", torch.tensor(0, dtype=torch.long))
+
+    def read_token_ids_from(self, embedding: nn.Module) -> None:
+        """
+        Makes the router pick up the token IDs each time the embedding layer runs.
+
+        An MLP slot only receives hidden states, so the IDs come from the
+        embedding layer's input. The layer must only ever be called with token
+        IDs, so ``token_type_ids`` are not supported.
+
+        Args:
+            embedding (nn.Module): Token embedding layer, called with the token IDs.
+        """
+
+        def remember(_: nn.Module, args: tuple) -> None:
+            self.token_ids = args[0]
+
+        embedding.register_forward_pre_hook(remember)
+
+    def set_noise_annealing(
+        self, total_steps: int, anneal_fraction: float = 0.25
+    ) -> None:
+        """Does nothing, since this router has no noise."""
+
+    def step(self) -> None:
+        """Does nothing, since this router has no schedule."""
+
+    def forward(self, x: Tensor) -> RouterOutput:
+        r"""
+        Looks up the fixed expert for each token.
+
+        Args:
+            x (Tensor): Hidden states of shape ``[batch_size, seq_len, hidden_dim]``.
+                Only the dtype is used.
+
+        Returns:
+            RouterOutput: Weight 1 for each token's expert, with one-hot
+            probabilities, zero logits and zero entropy.
+        """
+        assert self.token_ids is not None, "call read_token_ids_from first"
+        assert self.token_ids.shape == x.shape[:2], "token IDs do not match the input"
+        indices = self.assignment[self.token_ids].reshape(-1, 1)  # [n_tokens, 1]
+        # clearing, so IDs from one forward pass can never be reused in the next
+        self.token_ids = None
+        probs = nn.functional.one_hot(indices.squeeze(1), self.n_experts).to(x.dtype)
+        return RouterOutput(
+            topk_weights=torch.ones_like(indices, dtype=x.dtype),
+            topk_indices=indices,
+            router_probs=probs,
+            router_probs_clean=probs,
+            router_logits=torch.zeros_like(probs),
+            entropy=probs.new_zeros(len(indices)),
+        )
+
+
+def balanced_token_split(
+    token_counts: Tensor, n_experts: int, generator: torch.Generator
+) -> Tensor:
+    r"""
+    Assigns every token ID to one expert so that each expert gets the same share of tokens.
+
+    Tokens are placed from most to least common. Each one goes to a random
+    expert that still has room for it, or to the least loaded expert when none
+    has room. Token IDs with a count of 0 get a random expert.
+
+    Args:
+        token_counts (Tensor): How often each token ID appears, of shape ``[vocab_size]``.
+        n_experts (int): Number of experts.
+        generator (torch.Generator): Source of randomness, so splits can be reproduced.
+
+    Returns:
+        Tensor: Expert index for every token ID, of shape ``[vocab_size]``.
+    """
+    assignment = torch.randint(n_experts, token_counts.shape, generator=generator)
+    load = torch.zeros(n_experts)
+    capacity = token_counts.sum() / n_experts
+    # sorting stably, so tied counts come out in the same order on every machine
+    for token in torch.argsort(token_counts, descending=True, stable=True).tolist():
+        count = token_counts[token]
+        if count == 0:
+            break
+        has_room = torch.nonzero(load + count <= capacity).squeeze(1)
+        if len(has_room) > 0:
+            pick = torch.randint(len(has_room), (1,), generator=generator)
+            expert = has_room[pick].item()
+        else:
+            expert = load.argmin().item()
+        assignment[token] = expert
+        load[expert] += count
+    return assignment
+
+
 def compute_load_balance_loss(
     router_probs: Tensor, topk_indices: Tensor, n_experts: int
 ) -> Tensor:
@@ -338,9 +452,13 @@ def compute_load_balance_loss(
     - Gradient flows through P_i (differentiable) to reduce routing probability
     - This eventually reduces f_1 as fewer tokens get routed there
 
-    Theoretical minimum: 1.0 (when all experts are perfectly balanced)
+    Value at perfect balance: 1.0
     - Perfect balance: f_i = P_i = 1/n_experts for all experts
     - Loss = n_experts * n_experts * (1/n_experts)² = 1.0
+    - 1.0 is not a lower bound. When the experts with the most tokens have the
+      lowest mean probability, it goes below 1.0. With 2 experts, f = [2/3, 1/3]
+      and P = [0.34, 0.66] give 2 * (2/3 * 0.34 + 1/3 * 0.66) = 0.893.
+    - It is at most n_experts, since every P_i is at most 1.
 
     Args:
         router_probs: [n_tokens, n_experts] - full probability distribution from router
@@ -385,7 +503,7 @@ def compute_load_balance_loss(
     token_fractions = expert_counts / total_assignments  # [n_experts]
 
     # load balancing loss: n_experts * Σ(f_i * P_i)
-    # the n_experts scaling to ensure minimum loss of 1.0 at perfect balance
+    # scaling by n_experts, so perfect balance gives exactly 1.0
     aux_loss = n_experts * (token_fractions * mean_probs).sum()
 
     return aux_loss
