@@ -68,6 +68,9 @@ the same as in run-008:
 - `dense` and `moe-main` on seed 42 land within 0.0008 nats of run-008 (2.0906)
   and run-005 (2.0687), which used the checked split.
 - All 9 configs record `data_seed: 42`.
+- For seed 42, the 3 final models evaluated on the laptop's math eval blocks,
+  built from the manifest-checked split, give 1.8209, 1.7417 and 1.6766. Those
+  are the logged math losses to 4 decimals.
 
 ---
 
