@@ -67,6 +67,9 @@ def train(preset: str, seed: int, max_steps: int, run_name: str) -> None:
             str(max_steps),
             "--run-name",
             run_name,
+            # skipping the 500-step snapshots, which stay in /tmp and are never used
+            "--save-every",
+            str(max_steps),
             "--device",
             "cuda",
             "--wandb-offline",
@@ -76,11 +79,11 @@ def train(preset: str, seed: int, max_steps: int, run_name: str) -> None:
         cwd="/repo",
         check=True,
     )
-    # leaving out the snapshots saved every 500 steps, about 20 to 30 GB a run
+    # leaving out the resumable snapshot, about 3 GB
     shutil.copytree(
         f"/tmp/ckpt/{run_name}",
         f"/out/{run_name}",
-        ignore=shutil.ignore_patterns("ckpt-step-*", "model-step-*"),
+        ignore=shutil.ignore_patterns("ckpt-step-*"),
         dirs_exist_ok=True,
     )
     # keeping the offline W&B folder, since router metrics are only logged there
