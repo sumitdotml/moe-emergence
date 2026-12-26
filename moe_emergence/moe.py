@@ -452,9 +452,13 @@ def compute_load_balance_loss(
     - Gradient flows through P_i (differentiable) to reduce routing probability
     - This eventually reduces f_1 as fewer tokens get routed there
 
-    Theoretical minimum: 1.0 (when all experts are perfectly balanced)
+    Value at perfect balance: 1.0
     - Perfect balance: f_i = P_i = 1/n_experts for all experts
     - Loss = n_experts * n_experts * (1/n_experts)² = 1.0
+    - 1.0 is not a lower bound. When the experts with the most tokens have the
+      lowest mean probability, it goes below 1.0. With 2 experts, f = [2/3, 1/3]
+      and P = [0.34, 0.66] give 2 * (2/3 * 0.34 + 1/3 * 0.66) = 0.893.
+    - It is at most n_experts, since every P_i is at most 1.
 
     Args:
         router_probs: [n_tokens, n_experts] - full probability distribution from router
@@ -499,7 +503,7 @@ def compute_load_balance_loss(
     token_fractions = expert_counts / total_assignments  # [n_experts]
 
     # load balancing loss: n_experts * Σ(f_i * P_i)
-    # the n_experts scaling to ensure minimum loss of 1.0 at perfect balance
+    # scaling by n_experts, so perfect balance gives exactly 1.0
     aux_loss = n_experts * (token_fractions * mean_probs).sum()
 
     return aux_loss

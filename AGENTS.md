@@ -147,7 +147,7 @@ Training a small MoE model on 3 domains (code, math, prose) to demonstrate exper
 ## Critical Implementation Details
 
 1. **STE for top-1**: Forward uses weight=1.0, backward flows through soft probability
-2. **Load balancing loss**: `n_experts * Σ(f_i * P_i)`, minimum is 1.0 at perfect balance
+2. **Load balancing loss**: `n_experts * Σ(f_i * P_i)`, 1.0 at perfect balance, and it can go below 1.0
 3. **Z-loss**: `mean(logsumexp(logits)²)`, stabilizes router
 4. **Warm-start**: Use `copy.deepcopy(original_mlp)`, NOT manual architecture recreation
 
