@@ -106,47 +106,37 @@ def load_moe_model(
     return model, moe_modules, metadata
 
 
-def build_domain_eval_blocks(
-    domain: str,
-    tokenizer: PreTrainedTokenizerBase,
-    size_mb: float = 10.0,
-    block_size: int = 512,
-    seed: int = 42,
-) -> list[PackedBlock]:
+def load_domain_split(
+    domain: str, size_mb: float = 10.0, seed: int = 42
+) -> tuple[list[str], list[str]]:
     """
-    Build packed eval blocks for a single domain.
+    Loads one domain's train and eval texts, checking the eval texts first.
 
-    Loads data, splits for eval (same seed=42 as training), packs sequences.
     The eval texts must match the domain's manifest in .cache/eval_manifests,
     and a differing eval set raises an error. The manifest is written only when
     none exists, so the saved one stays the record of the split.
+
+    Args:
+        domain (str): ``"code"``, ``"math"`` or ``"prose"``.
+        size_mb (float): Size of the domain's data in MB, as in training.
+        seed (int): Data seed for the train and eval split, as in training.
+
+    Returns:
+        tuple[list[str], list[str]]: Train texts and eval texts.
     """
     loaders = {
         "code": load_code_data,
         "math": load_math_data,
         "prose": load_prose_data,
     }
-    loader = loaders[domain]
-
-    texts, _ = loader(max_size_mb=size_mb)
-
-    _, eval_texts = split_texts_for_eval(texts, seed)
+    texts, _ = loaders[domain](max_size_mb=size_mb)
+    train_texts, eval_texts = split_texts_for_eval(texts, seed)
 
     concat = "".join(eval_texts)
     sha = hashlib.sha256(concat.encode()).hexdigest()
     manifest_dir = CACHE_DIR / "eval_manifests"
     manifest_dir.mkdir(parents=True, exist_ok=True)
     manifest_path = manifest_dir / f"{domain}.json"
-
-    manifest = {
-        "domain": domain,
-        "n_texts": len(eval_texts),
-        "n_chars": len(concat),
-        "sha256": sha,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-        "size_mb": size_mb,
-        "seed": seed,
-    }
 
     if manifest_path.exists():
         with open(manifest_path) as f:
@@ -158,9 +148,35 @@ def build_domain_eval_blocks(
                 f"now {len(eval_texts)} texts, sha256 {sha[:12]}"
             )
     else:
+        manifest = {
+            "domain": domain,
+            "n_texts": len(eval_texts),
+            "n_chars": len(concat),
+            "sha256": sha,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "size_mb": size_mb,
+            "seed": seed,
+        }
         with open(manifest_path, "w") as f:
             json.dump(manifest, f, indent=2)
 
+    return train_texts, eval_texts
+
+
+def build_domain_eval_blocks(
+    domain: str,
+    tokenizer: PreTrainedTokenizerBase,
+    size_mb: float = 10.0,
+    block_size: int = 512,
+    seed: int = 42,
+) -> list[PackedBlock]:
+    """
+    Build packed eval blocks for a single domain.
+
+    Loads the eval texts with ``load_domain_split``, which checks them against
+    the saved manifest, and packs them into blocks.
+    """
+    _, eval_texts = load_domain_split(domain, size_mb, seed)
     blocks, _ = pack_sequences(eval_texts, tokenizer, block_size, domain_label=domain)
     return blocks
 
