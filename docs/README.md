@@ -120,6 +120,7 @@ When writing the final report, pull from:
 - `docs/experiments/run-007-top2-directional.md` (Top-2 directional — eval/loss=2.077)
 - `docs/experiments/run-008-dense-10k.md` (Dense baseline on the 10,000-step schedule — eval/loss=2.091)
 - `docs/experiments/run-009-seed-runs.md` (3 seeds of dense, learned router and fixed token split — eval/lm_loss=2.090, 2.070, 2.056)
+- `docs/experiments/run-010-saved-model-controls.md` (controls on the saved models, with the command and runtime for each)
 
 ---
 
