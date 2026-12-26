@@ -82,7 +82,7 @@ def verdict(
 
 def main() -> None:
     runs = [(p, s) for p in PRESETS for s in SEEDS]
-    rows = {run: row for run in runs if (row := eval_row(*run))}
+    rows = {(p, s): row for p, s in runs if (row := eval_row(p, s))}
 
     print(f"Eval at step {EVAL_STEP}")
     print(f"{'run':<24}" + "".join(f"{m.removeprefix('eval/'):<12}" for m in METRICS))
