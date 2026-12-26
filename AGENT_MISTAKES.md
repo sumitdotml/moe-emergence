@@ -228,3 +228,18 @@ Use this exact shape for new entries.
   - file:moe_emergence/analysis.py:255
   - file:moe_emergence/visualize.py:115
   - file:moe_emergence/visualize.py:200
+
+### MISTAKE-20261226-001
+- id: MISTAKE-20261226-001
+- status: active
+- severity: medium
+- scope_tags: [code, infra]
+- pattern: calling a git command that pages its output (for example `git log`) from a launcher script, which opens a pager in an interactive terminal and blocks the remote call. It passed when tested with output redirected to a file, since no pager opens there.
+- prevention_rule: in scripts, use git plumbing commands that never page (for example `git rev-parse --short HEAD`), and test a launcher once from a real terminal before handing it over.
+- validation_check: `grep -nE "git\", \"(log|diff|show)" scripts/*.py` returns no matches.
+- first_seen: 2026-12-26
+- last_seen: 2026-12-26
+- occurrence_count: 1
+- evidence:
+  - file:docs/experiments/run-008-dense-10k.md:152
+  - commit:27126c3
