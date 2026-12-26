@@ -10,7 +10,8 @@ knowing the chosen expert says about the domain, from 0 (every domain is routed
 the same way) to 1.585 (each domain has its own experts).
 
 Usage:
-    uv run python -m scripts.step0_routing_check --checkpoints checkpoints
+    uv run python -m scripts.step0_routing_check --checkpoints checkpoints \\
+        --save step0-fractions.json
 """
 
 import argparse
@@ -26,6 +27,7 @@ from moe_emergence.analysis import (
     load_moe_model,
     load_untrained_moe_model,
     routing_information,
+    save_fractions,
 )
 
 DOMAINS = ["code", "math", "prose"]
@@ -37,6 +39,7 @@ def main() -> None:
     parser.add_argument(
         "--checkpoints", type=Path, default=Path("checkpoints"), help="folder of runs"
     )
+    parser.add_argument("--save", type=Path, help="JSON file for the expert fractions")
     args = parser.parse_args()
 
     device = "mps" if torch.backends.mps.is_available() else "cpu"
@@ -55,6 +58,9 @@ def main() -> None:
     results["trained (moe-main)"] = compute_domain_expert_fractions(
         model, moe_modules, blocks, device
     )
+
+    if args.save:
+        save_fractions(args.save, results)
 
     layers = sorted(next(iter(results.values())))
     print("\nDomain information in bits, per MoE layer")

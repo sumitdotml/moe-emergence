@@ -476,6 +476,28 @@ def compute_token_type_routing(
     return results
 
 
+def save_fractions(
+    path: str | Path, results: dict[str, dict[int, dict[str, torch.Tensor]]]
+) -> None:
+    """
+    Saves expert fractions as JSON, so figures can be drawn without the models.
+
+    Args:
+        path (str | Path): Output file.
+        results (dict[str, dict[int, dict[str, torch.Tensor]]]): Expert
+            fractions per run name, layer index and label.
+    """
+    data = {
+        name: {
+            str(layer): {label: f.tolist() for label, f in by_label.items()}
+            for layer, by_label in by_layer.items()
+        }
+        for name, by_layer in results.items()
+    }
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2)
+
+
 def load_metrics_jsonl(path: str | Path) -> pd.DataFrame:
     """Parse a metrics.jsonl file into a DataFrame."""
     rows = []

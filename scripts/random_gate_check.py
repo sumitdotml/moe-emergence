@@ -19,7 +19,8 @@ It prints 2 measures in bits, per MoE layer.
    at most 3 bits for 8 experts.
 
 Usage:
-    uv run python -m scripts.random_gate_check --checkpoints checkpoints
+    uv run python -m scripts.random_gate_check --checkpoints checkpoints \\
+        --save-token-types token-type-fractions.json
 """
 
 import argparse
@@ -38,6 +39,7 @@ from moe_emergence.analysis import (
     load_untrained_moe_model,
     routing_entropy,
     routing_information,
+    save_fractions,
 )
 from moe_emergence.gpt2_moe import MoEWrapper
 
@@ -103,6 +105,9 @@ def main() -> None:
     parser.add_argument(
         "--checkpoints", type=Path, default=Path("checkpoints"), help="folder of runs"
     )
+    parser.add_argument(
+        "--save-token-types", type=Path, help="JSON file for the token-type fractions"
+    )
     args = parser.parse_args()
 
     device = "mps" if torch.backends.mps.is_available() else "cpu"
@@ -140,6 +145,9 @@ def main() -> None:
         token_rows[name] = compute_token_type_routing(
             model, moe, code_eval, tokenizer, device
         )
+
+    if args.save_token_types:
+        save_fractions(args.save_token_types, token_rows)
 
     header = f"{'backbone and router':<40}" + "".join(
         f"layer {li:<14}" for li in LAYERS
