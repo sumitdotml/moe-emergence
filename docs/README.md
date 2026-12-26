@@ -118,6 +118,7 @@ When writing the final report, pull from:
 - `docs/experiments/run-005-moe-main.md` (MoE main — eval/loss=2.080)
 - `docs/experiments/run-006-no-lb-ablation.md` (No-LB ablation — collapsed at step 500)
 - `docs/experiments/run-007-top2-directional.md` (Top-2 directional — eval/loss=2.077)
+- `docs/experiments/run-008-dense-10k.md` (Dense baseline on the 10,000-step schedule — eval/loss=2.091)
 
 ---
 
