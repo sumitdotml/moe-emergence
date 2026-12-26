@@ -50,10 +50,11 @@ Everything else is as in [run-008](run-008-dense-10k.md).
 ### What a seed changes here
 
 `--seed` sets the batch order, dropout, the router's starting weights and noise
-(`moe-main`), and which tokens go to which expert (`moe-token-split`, a new split
-per seed and per layer). It does not change the data split, which `--data-seed`
-fixes at 42, and it does not change the starting weights of the backbone or the
-experts, which come from GPT-2.
+(`moe-main`), which tokens go to which expert (`moe-token-split`, a new split per
+seed and per layer), and the small perturbation added to each expert's copy of the
+GPT-2 MLP (1e-3 of the parameter's standard deviation). It does not change the data
+split, which `--data-seed` fixes at 42, or the pretrained GPT-2 weights that the
+backbone and the experts start from.
 
 This is a change from run-004 to run-008. In those runs `--seed` also re-split the
 data, and dense and MoE drew different batch orders on the same seed. Now the 3
@@ -116,7 +117,8 @@ comparison uses `eval/lm_loss`.
 | moe-main minus moe-token-split | +0.0651 | +0.0657 | +0.0656 | +0.0655 (+3.91%) | 0.0003 |
 | moe-token-split minus dense | -0.1443 | -0.1452 | -0.1446 | -0.1447 (-7.95%) | 0.0004 |
 
-A negative number means the first model of the pair has the lower loss.
+A negative number means the first model of the pair has the lower loss. Each
+percentage is the mean gap divided by the second model's mean loss.
 
 ### Reading them with the rule from decision 014
 
@@ -125,16 +127,18 @@ A model is ahead only if it is lower on all 3 seeds, the mean gap is at least 0.
 All 3 conditions hold for all 3 pairs, on both metrics.
 
 1. The learned-router MoE is ahead of dense, by 0.96% on LM loss and 4.35% on math.
-2. The fixed token split is ahead of the learned router, by 0.66% on LM loss and
-   3.91% on math.
+2. The fixed token split is ahead of the learned router. The learned router's
+   loss is 0.66% higher on LM loss and 3.91% higher on math. Put the other way,
+   the split's math loss is 3.76% lower than the learned router's.
 3. The fixed token split is ahead of dense, by 1.62% on LM loss and 7.95% on math.
 
 ### Key Observations
 
 1. The lead over dense is real and small. At 0.0202 nats it is about 50 times the
    largest gap between 2 dense seeds (0.0004), and almost all of it is math.
-2. A split that learns nothing beats the learned router on all 3 seeds. So the
-   lead over dense does not come from what the router learned.
+2. A split that learns nothing beats the learned router on all 3 seeds. So
+   learned routing is not needed for this lead over dense, and it does not beat
+   a fixed split here.
 3. Code is the same for all 3 presets, within 0.003 nats.
 4. Prose is worse for both MoE presets than for dense, by 0.020 nats (0.56%) for
    the learned router and 0.048 nats (1.36%) for the fixed split. The model with
@@ -148,11 +152,15 @@ All 3 conditions hold for all 3 pairs, on both metrics.
 ## What these runs do not show
 
 - Why the fixed split is ahead. The runs compare outcomes and do not test a cause.
+  The 2 MoE presets also differ in more than whether routing is learned. The
+  fixed split has no load-balancing loss, no z-loss and no router noise, and its
+  routes never change during training.
 - Whether the MoE presets are ahead of dense because of routing or because they
   have 2.06 times the parameters. There is no dense model of the same size here.
 - How much the numbers move on a different eval sample. All 9 runs share one eval
   set, so the SD covers training noise only.
-- The 3 seeds do not vary the starting weights of the backbone or the experts.
+- The 3 seeds do not vary the pretrained GPT-2 weights. The experts differ
+  between seeds only by the 1e-3 perturbation.
 
 ---
 
