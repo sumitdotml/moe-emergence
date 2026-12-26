@@ -12,7 +12,13 @@ To train a small MoE model on 3 distinct domains (code, math, natural language),
 
 Checkpoints are on HuggingFace: [sumitdotml/moe-emergence](https://huggingface.co/sumitdotml/moe-emergence)
 
-Training curves on W&B: [dense baseline](https://wandb.ai/sumit-ml/moe-emergence/runs/fqhfblfv), [MoE main](https://wandb.ai/sumit-ml/moe-emergence/runs/j08s2d1m), [no-LB ablation](https://wandb.ai/sumit-ml/moe-emergence/runs/06pljhrv), [top-2 directional](https://wandb.ai/sumit-ml/moe-emergence/runs/6mw6qbac)
+Each run's folder there also has its `metrics.jsonl`, `config.json` and `run_summary.json`. To get only those small files into `checkpoints/`:
+
+```bash
+hf download sumitdotml/moe-emergence --include "*/metrics.jsonl" --include "*/config.json" --include "*/run_summary.json" --local-dir checkpoints
+```
+
+Training curves on W&B: [dense baseline](https://wandb.ai/sumit-ml/moe-emergence/runs/fqhfblfv), [MoE main](https://wandb.ai/sumit-ml/moe-emergence/runs/j08s2d1m), [no-LB ablation](https://wandb.ai/sumit-ml/moe-emergence/runs/06pljhrv), [top-2 directional](https://wandb.ai/sumit-ml/moe-emergence/runs/6mw6qbac). The 10 later runs (run-008 and run-009) logged offline, so they have no W&B page.
 
 ## Progress Log
 

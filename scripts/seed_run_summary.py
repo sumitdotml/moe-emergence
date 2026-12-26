@@ -4,7 +4,8 @@ Usage:
     uv run python -m scripts.seed_run_summary
 
 Expects each run in checkpoints/<preset>-s<seed>/metrics.jsonl, as downloaded
-with `modal volume get moe-emergence-runs <preset>-s<seed> checkpoints`.
+with `hf download sumitdotml/moe-emergence --include "*/metrics.jsonl"
+--local-dir checkpoints`.
 """
 
 import json

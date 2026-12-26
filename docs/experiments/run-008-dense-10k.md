@@ -184,7 +184,8 @@ Next: update the report and README numbers to use this run as the baseline.
 ## Artifacts
 
 - Run folder: `checkpoints/dense-10k/` (downloaded from the Modal volume
-  `moe-emergence-dense-10k`)
+  `moe-emergence-dense-10k`). The final model, config and metrics are also on
+  [HuggingFace](https://huggingface.co/sumitdotml/moe-emergence) under `dense-10k/`
 - Final model: `checkpoints/dense-10k/final-model.safetensors`
 - Metrics: `checkpoints/dense-10k/metrics.jsonl`
 - Resume checkpoints (`ckpt-step-*.pt`) were not saved to the volume

@@ -194,6 +194,6 @@ unchanged, and prose is slightly worse for both MoE presets.
 
 ## Artifacts
 
-- **Metrics:** `checkpoints/<preset>-s<seed>/metrics.jsonl`, `config.json` and `run_summary.json` (gitignored, downloaded from the volume)
-- **Final models:** on the Modal volume `moe-emergence-runs`, under `<preset>-s<seed>/`. The 3 seed-42 final models are also in `checkpoints/`
+- **Metrics:** `checkpoints/<preset>-s<seed>/metrics.jsonl`, `config.json` and `run_summary.json` (gitignored, on [HuggingFace](https://huggingface.co/sumitdotml/moe-emergence) under `<preset>-s<seed>/`)
+- **Final models:** on HuggingFace under `<preset>-s<seed>/final-model.safetensors`, and on the Modal volume `moe-emergence-runs`
 - **Summary:** `uv run python -m scripts.seed_run_summary`
