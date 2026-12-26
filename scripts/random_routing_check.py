@@ -8,8 +8,11 @@ If the loss barely moves, the 8 experts learned nearly the same thing. If it
 rises, the experts differ and the router's choices matter.
 
 Usage:
-    uv run python -m scripts.random_routing_check
+    uv run python -m scripts.random_routing_check --checkpoints checkpoints
 """
+
+import argparse
+from pathlib import Path
 
 import torch
 from torch.utils.data import DataLoader
@@ -28,7 +31,6 @@ from moe_emergence.train import compute_sequence_lm_losses
 
 DOMAINS = ["code", "math", "prose"]
 RANDOM_SEEDS = [0, 1, 2]
-TRAINED_CHECKPOINT = "checkpoints/moe-main/final-model"
 
 
 @torch.no_grad()
@@ -97,10 +99,17 @@ def use_random_routing(moe_modules: dict, seed: int) -> list:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--checkpoints", type=Path, default=Path("checkpoints"), help="folder of runs"
+    )
+    args = parser.parse_args()
+
     device = "mps" if torch.backends.mps.is_available() else "cpu"
     tokenizer = AutoTokenizer.from_pretrained("gpt2", cache_dir=str(HF_CACHE))
     blocks = {d: build_domain_eval_blocks(d, tokenizer) for d in DOMAINS}
-    model, moe_modules, _ = load_moe_model(TRAINED_CHECKPOINT, device)
+    stem = args.checkpoints / "moe-main" / "final-model"
+    model, moe_modules, _ = load_moe_model(str(stem), device)
 
     results = {"learned routing": eval_losses(model, blocks, device)}
     for seed in RANDOM_SEEDS:

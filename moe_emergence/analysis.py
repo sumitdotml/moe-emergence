@@ -106,6 +106,59 @@ def load_moe_model(
     return model, moe_modules, metadata
 
 
+def load_untrained_moe_model(
+    seed: int, device: str = "cpu"
+) -> tuple[GPT2LMHeadModel, dict]:
+    """
+    Loads GPT-2 with untrained MoE layers in 8 to 11, as at step 0 of training.
+
+    Args:
+        seed (int): Seed set before the model load, the same order as train.py.
+        device (str): Target device.
+
+    Returns:
+        tuple[GPT2LMHeadModel, dict]: Model in eval mode and its MoE wrappers
+            keyed by layer index.
+    """
+    torch.manual_seed(seed)
+    model = GPT2LMHeadModel.from_pretrained("gpt2", cache_dir=str(HF_CACHE))
+    model, moe_modules = install_moe_layers(model)
+    return model.to(device).eval(), moe_modules
+
+
+def routing_information(distributions: list[torch.Tensor]) -> float:
+    """
+    Computes the mutual information between a label and the chosen expert.
+
+    Each label gets the same weight, so this is the entropy of the average
+    distribution minus the average entropy of the per-label ones.
+
+    Args:
+        distributions (list[torch.Tensor]): Expert fractions for each label,
+            such as a domain or a token type, each of shape ``[n_experts]``.
+
+    Returns:
+        float: Mutual information in bits, from 0 (every label is routed the
+            same way) to log2 of the number of labels.
+    """
+    mean_entropy = sum(routing_entropy(p) for p in distributions) / len(distributions)
+    return routing_entropy(torch.stack(distributions).mean(dim=0)) - mean_entropy
+
+
+def routing_entropy(distribution: torch.Tensor) -> float:
+    """
+    Computes the entropy of an expert distribution.
+
+    Args:
+        distribution (torch.Tensor): Expert fractions of shape ``[n_experts]``.
+
+    Returns:
+        float: Entropy in bits, at most log2 of the number of experts.
+    """
+    p = distribution[distribution > 0]
+    return -(p * p.log2()).sum().item()
+
+
 def load_domain_split(
     domain: str, size_mb: float = 10.0, seed: int = 42
 ) -> tuple[list[str], list[str]]:
