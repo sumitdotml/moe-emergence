@@ -10,7 +10,7 @@
 ```bash
 uv run modal run --detach scripts/modal_dense_10k.py
 ```
-**Script:** `scripts/modal_dense_10k.py`
+**Script:** `scripts/modal_dense_10k.py` at `27126c3`, later generalised into `scripts/modal_train.py`
 
 The launcher runs this inside the container:
 
