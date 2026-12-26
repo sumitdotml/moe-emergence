@@ -749,6 +749,7 @@ def train(args: argparse.Namespace) -> None:
     data_iter = infinite_loader(train_loader)
     optimizer.zero_grad()
     collapse_counter = 0
+    stop_fields = {}
     tokens_processed = 0
     step_start_time = time.time()
 
@@ -892,13 +893,11 @@ def train(args: argparse.Namespace) -> None:
                 print(f"Collapse warning ({collapse_counter}/3): {reason}")
                 if collapse_counter >= 3:
                     print(f"\nCollapse confirmed at step {step}. Stopping early.")
-                    summary = {
+                    stop_fields = {
                         "stopped_reason": "collapse",
                         "collapse_step": step,
                         "collapse_detail": reason,
                     }
-                    with open(run_dir / "run_summary.json", "w") as f:
-                        json.dump(summary, f, indent=2)
                     break
             else:
                 collapse_counter = 0
@@ -1041,6 +1040,7 @@ def train(args: argparse.Namespace) -> None:
         "max_steps": max_steps,
         "best_eval_loss": best_eval_loss,
         "final_train_loss": total_loss if start_step < max_steps else None,
+        **stop_fields,
     }
     with open(run_dir / "run_summary.json", "w") as f:
         json.dump(summary, f, indent=2)
