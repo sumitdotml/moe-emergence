@@ -62,3 +62,6 @@ force-sort-within-sections = true
 [tool.ruff.format]
 docstring-code-format = true
 quote-style = "double"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]

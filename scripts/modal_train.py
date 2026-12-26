@@ -96,8 +96,9 @@ def main(preset: str = "dense", seed: int = 42, smoke: bool = False) -> None:
     # showing what the image is built from, since it copies the working tree
     subprocess.run(["git", "rev-parse", "--short", "HEAD"], check=True)
     subprocess.run(["git", "status", "--short", "--untracked-files=no"], check=True)
+    # raising here when the eval set differs, so training never starts
+    check_eval_set.remote()
     if smoke:
-        check_eval_set.remote()
         train.remote(preset, seed, 30, f"smoke-{preset}-s{seed}")
     else:
         train.remote(preset, seed, 10_000, f"{preset}-s{seed}")
