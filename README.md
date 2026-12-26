@@ -121,13 +121,13 @@ for i, expert in enumerate(self.experts):
     results[token_idx] += weights[...] * expert(x_flat[token_idx])
 ```
 
-This is fine for learning and small-scale experiments like mine (8 experts, ~50M params each), but doesn't parallelize expert computation. Production MoE systems use fused kernels (e.g., Triton, Megablocks) or grouped matrix multiplications to dispatch all experts in parallel.
+This is fine for learning and small-scale experiments like mine (8 experts, ~4.7M params each), but doesn't parallelize expert computation. Production MoE systems use fused kernels (e.g., Triton, Megablocks) or grouped matrix multiplications to dispatch all experts in parallel.
 
 **Memory: All Experts Loaded**
 
 All expert weights live in GPU memory even though only top-k are active per token. For 8 experts with top-2 routing, 75% of expert parameters are "idle" at any given moment. Techniques like expert parallelism (spreading experts across GPUs) or expert offloading can help at scale, but add complexity.
 
-At my scale (8 experts, ~50M params each), this isn't a real bottleneck & everything fits comfortably in GPU memory. Just adding this note to self that this becomes a genuine problem at 64+ experts or multi-billion parameter experts, where we'd need distributed solutions like DeepSpeed-MoE or Megablocks.
+At my scale (8 experts, ~4.7M params each), this isn't a real bottleneck & everything fits comfortably in GPU memory. Just adding this note to self that this becomes a genuine problem at 64+ experts or multi-billion parameter experts, where we'd need distributed solutions like DeepSpeed-MoE or Megablocks.
 
 **Load Imbalance**
 
