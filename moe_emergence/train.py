@@ -470,6 +470,7 @@ def train(args: argparse.Namespace) -> None:
         "mode": mode,
         "run_name": args.run_name,
         "seed": args.seed,
+        "data_seed": args.data_seed,
         "max_steps": max_steps,
         "batch_size": args.batch_size,
         "grad_accum_steps": args.grad_accum_steps,
@@ -560,9 +561,9 @@ def train(args: argparse.Namespace) -> None:
     math_texts, _ = load_math_data(max_size_mb=preset_cfg["size_mb"])
     prose_texts, _ = load_prose_data(max_size_mb=preset_cfg["size_mb"])
 
-    code_train, code_eval = split_texts_for_eval(code_texts, args.seed)
-    math_train, math_eval = split_texts_for_eval(math_texts, args.seed)
-    prose_train, prose_eval = split_texts_for_eval(prose_texts, args.seed)
+    code_train, code_eval = split_texts_for_eval(code_texts, args.data_seed)
+    math_train, math_eval = split_texts_for_eval(math_texts, args.data_seed)
+    prose_train, prose_eval = split_texts_for_eval(prose_texts, args.data_seed)
 
     print("Building train dataset...")
     train_dataset = PackedMixedDomainDataset(
@@ -572,7 +573,7 @@ def train(args: argparse.Namespace) -> None:
         tokenizer,
         block_size=args.block_size,
         balance_tokens=preset_cfg["balance_tokens"],
-        seed=args.seed,
+        seed=args.data_seed,
     )
     print("Building eval dataset...")
     eval_dataset = PackedMixedDomainDataset(
@@ -582,7 +583,7 @@ def train(args: argparse.Namespace) -> None:
         tokenizer,
         block_size=args.block_size,
         balance_tokens=False,
-        seed=args.seed,
+        seed=args.data_seed,
     )
     if len(train_dataset) == 0:
         raise ValueError(
@@ -611,6 +612,8 @@ def train(args: argparse.Namespace) -> None:
         train_dataset,
         batch_size=args.batch_size,
         shuffle=True,
+        # keeping batch order the same for dense and MoE runs on one seed
+        generator=torch.Generator().manual_seed(args.seed),
         collate_fn=collate_packed,
         num_workers=loader_num_workers,
         pin_memory=loader_pin_memory,
@@ -1023,6 +1026,7 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--resume", default=None, help="Path to full checkpoint")
     p.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"])
     p.add_argument("--seed", type=int, default=42)
+    p.add_argument("--data-seed", type=int, default=42)
 
     # data
     p.add_argument("--size-mb", type=float, default=None)
