@@ -117,7 +117,9 @@ def build_domain_eval_blocks(
     Build packed eval blocks for a single domain.
 
     Loads data, splits for eval (same seed=42 as training), packs sequences.
-    Writes a hash manifest for reproducibility verification.
+    The eval texts must match the domain's manifest in .cache/eval_manifests,
+    and a differing eval set raises an error. The manifest is written only when
+    none exists, so the saved one stays the record of the split.
     """
     loaders = {
         "code": load_code_data,
@@ -148,14 +150,16 @@ def build_domain_eval_blocks(
 
     if manifest_path.exists():
         with open(manifest_path) as f:
-            old = json.load(f)
-        if old.get("sha256") != sha:
-            print(
-                f"WARNING: {domain} eval hash changed! "
-                f"Old={old['sha256'][:12]}... New={sha[:12]}..."
+            saved = json.load(f)
+        if saved["sha256"] != sha or saved["n_texts"] != len(eval_texts):
+            raise ValueError(
+                f"{domain} eval set differs from {manifest_path}: "
+                f"saved {saved['n_texts']} texts, sha256 {saved['sha256'][:12]}, "
+                f"now {len(eval_texts)} texts, sha256 {sha[:12]}"
             )
-    with open(manifest_path, "w") as f:
-        json.dump(manifest, f, indent=2)
+    else:
+        with open(manifest_path, "w") as f:
+            json.dump(manifest, f, indent=2)
 
     blocks, _ = pack_sequences(eval_texts, tokenizer, block_size, domain_label=domain)
     return blocks
