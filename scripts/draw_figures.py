@@ -39,6 +39,8 @@ from moe_emergence.analysis import load_metrics_jsonl, routing_information
 BG, INK, SOFT, FRAME = "#FFFFFF", "#1B2430", "#566070", "#B9C0CA"
 LIGHT, GRID = "#F3F5F8", "#FFFFFF"
 DENSE, LEARNED, SPLIT = "#768191", "#0066C0", "#824665"
+# ending each grid's color scale on a darker shade of its router's color
+LEARNED_DEEP = "#06305F"
 # using darker shades for text, so thin letters stay readable
 DENSE_T = "#566070"
 TITLE, LABEL, TICK = 17, 15, 14
@@ -198,21 +200,24 @@ def dot(x, y, color, r=5) -> str:
     return f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r}" fill="{color}"/>'
 
 
-def shade(share: float, top: float) -> str:
+def shade(share: float, top: float, mid: str, deep: str) -> str:
     """
-    Mixes a cell color from light grey (share 0) to ink (share ``top``).
+    Mixes a cell color from light grey (share 0) through ``mid`` to ``deep``.
 
     Args:
         share (float): Expert share of the row's tokens.
         top (float): Share that gets the darkest color.
+        mid (str): Hex color at 45% of ``top``.
+        deep (str): Hex color for the darkest cell.
 
     Returns:
         str: Hex color.
     """
     t = min(share / top, 1.0)
-    lo = [int(LIGHT[i : i + 2], 16) for i in (1, 3, 5)]
-    hi = [int(INK[i : i + 2], 16) for i in (1, 3, 5)]
-    return "#" + "".join(f"{round(a + (b - a) * t):02X}" for a, b in zip(lo, hi))
+    lo, hi, t = (LIGHT, mid, t / 0.45) if t < 0.45 else (mid, deep, (t - 0.45) / 0.55)
+    a = [int(lo[i : i + 2], 16) for i in (1, 3, 5)]
+    b = [int(hi[i : i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * t):02X}" for x, y in zip(a, b))
 
 
 def axis(values: list[float], step: float) -> list[float]:
@@ -303,12 +308,12 @@ def draw_share_grids(
     grid_w = 8 * cell_w
     x0 = RIGHT - 4 * grid_w - 3 * gap
     rows = [
-        ("Trained router (moe-main)", trained),
-        ("Untrained router, seed 42", untrained),
+        ("Trained router (moe-main)", trained, LEARNED, LEARNED, LEARNED_DEEP),
+        ("Untrained router, seed 42", untrained, DENSE_T, DENSE, INK),
     ]
     shares = [
         share
-        for _, run in rows
+        for _, run, _, _, _ in rows
         for li in LAYERS
         for label in labels
         for share in fractions[run][str(li)][label]
@@ -320,8 +325,8 @@ def draw_share_grids(
     for i, li in enumerate(LAYERS):
         o.append(text(x0 + i * (grid_w + gap) + grid_w / 2, y + 16, f"Layer {li}"))
     y += 30
-    for row_title, run in rows:
-        o.append(text(28, y + 16, row_title, anchor="start"))
+    for row_title, run, color, mid, deep in rows:
+        o.append(text(28, y + 16, row_title, fill=color, anchor="start"))
         y += 28
         for r, label in enumerate(labels):
             cy = y + r * cell_h
@@ -337,7 +342,7 @@ def draw_share_grids(
                             cy + 1,
                             cell_w - 2,
                             cell_h - 2,
-                            shade(share, top_share),
+                            shade(share, top_share, mid, deep),
                         )
                     )
             bits = routing_information(
@@ -353,19 +358,20 @@ def draw_share_grids(
         gx = x0 + i * (grid_w + gap)
         o += [num(gx + (e + 0.5) * cell_w, y + 2, e) for e in range(8)]
 
-    # drawing the color key with the uniform share of 1/8 marked
+    # drawing 1 color key per router with the uniform share of 1/8 marked
     y += 34
     key_x, key_w, steps = x0, 2 * grid_w + gap, 60
-    for s in range(steps):
-        o.append(
-            rect(
-                key_x + s * key_w / steps,
-                y,
-                key_w / steps + 0.5,
-                14,
-                shade((s + 0.5) / steps * top_share, top_share),
+    for k, (_, _, _, mid, deep) in enumerate(rows):
+        for s in range(steps):
+            o.append(
+                rect(
+                    key_x + s * key_w / steps,
+                    y + k * 7,
+                    key_w / steps + 0.5,
+                    7,
+                    shade((s + 0.5) / steps * top_share, top_share, mid, deep),
+                )
             )
-        )
     # starting the uniform label at its tick, so it never runs into the 0
     for v, name, anchor in [
         (0.0, "0", "middle"),
