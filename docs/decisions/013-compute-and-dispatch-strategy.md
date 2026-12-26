@@ -307,6 +307,6 @@ If this project were scaled up (larger model, more experts, multi-GPU), here's w
 - Tutel: Hwang et al. "Tutel: Adaptive Mixture-of-Experts at Scale" (2023) — adaptive dispatch
 - DeepSpeed-MoE: Rajbhandari et al. (2022) — multi-GPU expert parallelism
 - ST-MoE: Zoph et al. (2022) — router precision considerations
-- README.md "Known Bottlenecks" section — existing project documentation
+- `docs/known-bottlenecks.md` — existing project documentation
 - Phase 4 Training Plan "Out of Scope" — dispatch-kernel optimization explicitly deferred
 - Cross-model audit debate 008, Finding #7 — sequential dispatch rated P2 (acceptable)
