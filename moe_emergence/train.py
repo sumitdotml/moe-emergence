@@ -51,7 +51,11 @@ from moe_emergence.gpt2_moe import (
     collect_aux_outputs,
     install_moe_layers,
 )
-from moe_emergence.moe import compute_load_balance_loss, compute_z_loss
+from moe_emergence.moe import (
+    balanced_token_split,
+    compute_load_balance_loss,
+    compute_z_loss,
+)
 
 REPO_ROOT = Path(__file__).parent.parent
 CACHE_DIR = REPO_ROOT / ".cache"
@@ -97,6 +101,19 @@ PRESETS = {
         z_coef=0.001,
         topk=1,
         noise_std=0.1,
+    ),
+    "moe-token-split": dict(
+        max_steps=10000,
+        size_mb=10.0,
+        eval_every=200,
+        save_every=500,
+        balance_tokens=True,
+        moe_layers=[8, 9, 10, 11],
+        lb_coef=0.0,
+        z_coef=0.0,
+        topk=1,
+        noise_std=0.0,
+        token_split=True,
     ),
     "no-lb": dict(
         max_steps=2000,
@@ -239,7 +256,7 @@ def load_checkpoint(
             f"Checkpoint mode='{ckpt_mode}' does not match current mode='{expected_mode}'"
         )
     ckpt_config = ckpt.get("config", {})
-    for key in ("topk", "n_experts", "moe_layers"):
+    for key in ("topk", "n_experts", "moe_layers", "token_split"):
         ckpt_val = ckpt_config.get(key)
         cur_val = expected_config.get(key)
         if ckpt_val is not None and cur_val is not None and ckpt_val != cur_val:
@@ -485,6 +502,7 @@ def train(args: argparse.Namespace) -> None:
         "n_experts": n_experts,
         "topk": topk,
         "noise_std": noise_std,
+        "token_split": preset_cfg.get("token_split", False),
         "moe_layers": moe_layers,
         "size_mb": preset_cfg["size_mb"],
         "balance_tokens": preset_cfg["balance_tokens"],
@@ -639,12 +657,25 @@ def train(args: argparse.Namespace) -> None:
 
     moe_modules = {}
     if is_moe:
+        token_splits = None
+        if preset_cfg.get("token_split"):
+            # counting on the train set only, so the split never sees eval text
+            token_counts = torch.bincount(
+                torch.cat([block["input_ids"] for block in train_dataset.blocks]),
+                minlength=len(tokenizer),
+            )
+            generator = torch.Generator().manual_seed(args.seed)
+            token_splits = {
+                layer_idx: balanced_token_split(token_counts, n_experts, generator)
+                for layer_idx in moe_layers
+            }
         model, moe_modules = install_moe_layers(
             model,
             moe_layers=moe_layers,
             n_experts=n_experts,
             topk=topk,
             noise_std=noise_std,
+            token_splits=token_splits,
         )
 
     model = model.to(device)

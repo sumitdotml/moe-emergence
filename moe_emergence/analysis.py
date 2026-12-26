@@ -85,8 +85,17 @@ def load_moe_model(
         moe_layers = config.get("moe_layers", [8, 9, 10, 11])
         n_experts = config.get("n_experts", 8)
         topk = config.get("topk", 1)
+        token_splits = None
+        if config.get("token_split"):
+            # placeholders, since the saved weights hold the real split
+            empty = torch.zeros(model.config.vocab_size, dtype=torch.long)
+            token_splits = {layer_idx: empty.clone() for layer_idx in moe_layers}
         model, moe_modules = install_moe_layers(
-            model, moe_layers=moe_layers, n_experts=n_experts, topk=topk
+            model,
+            moe_layers=moe_layers,
+            n_experts=n_experts,
+            topk=topk,
+            token_splits=token_splits,
         )
 
     state_dict = load_safetensors(str(st_path), device="cpu")
